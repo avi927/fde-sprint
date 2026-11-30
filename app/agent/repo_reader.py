@@ -1,11 +1,13 @@
 """Read-only view of the repository branch, through the hub (cached, compact, line-based)."""
 
 import ast
+import json
 
 from app.agent.compact import compact_listing
 
 _DOWNLOAD_NOTE = "successfully downloaded"
-MAX_LINES_PER_READ = 150
+MAX_LINES_PER_READ = 100
+MAX_SEARCH_HITS = 15
 
 
 class RepoReadError(Exception):
@@ -45,7 +47,8 @@ class RepoReader:
     def __init__(self, hub, branch: str) -> None:
         self.hub = hub
         self.branch = branch
-        self.files: dict[str, str] = {}  # path -> full text (only files actually fetched)
+        self._cache: dict[str, str] = {}  # path -> full text (everything fetched, e.g. by search)
+        self.files: dict[str, str] = {}  # only files the agent opened with outline/read_lines
 
     def _arguments(self, path: str) -> dict:
         return {
@@ -64,20 +67,44 @@ class RepoReader:
 
     async def file_text(self, path: str) -> str:
         path = path.strip().lstrip("/")
-        if path not in self.files:
+        if path not in self._cache:
             raw = await self.hub.call("github", "get_file_contents", self._arguments(path))
-            self.files[path] = strip_download_note(raw)
-        return self.files[path]
+            self._cache[path] = strip_download_note(raw)
+        return self._cache[path]
+
+    async def _open(self, path: str) -> str:
+        """Fetch (or reuse) a file and record that the agent opened it."""
+        path = path.strip().lstrip("/")
+        text = await self.file_text(path)
+        self.files[path] = text
+        return text
+
+    async def search(self, text: str, folder: str = "app/") -> str:
+        """Case-insensitive text search over the Python files of a folder: 'path:line: code'."""
+        needle = text.strip().lower()
+        if not needle:
+            return "ERROR: empty search text"
+        raw = await self.hub.call("github", "get_file_contents", self._arguments(folder))
+        paths = [e["path"] for e in json.loads(raw) if e.get("type") == "file" and e["path"].endswith(".py")]
+        hits: list[str] = []
+        for path in sorted(paths):
+            for number, line in enumerate((await self.file_text(path)).splitlines(), start=1):
+                if needle in line.lower():
+                    hits.append(f"{path}:{number}: {line.strip()[:160]}")
+        if not hits:
+            return f"No matches for {text!r} in {folder}"
+        more = f"\n... {len(hits) - MAX_SEARCH_HITS} more matches" if len(hits) > MAX_SEARCH_HITS else ""
+        return "\n".join(hits[:MAX_SEARCH_HITS]) + more
 
     async def outline(self, path: str) -> str:
-        text = await self.file_text(path)
+        text = await self._open(path)
         total = len(text.splitlines())
         if path.endswith(".py"):
             return f"# {path} ({total} lines)\n{outline_python(text)}"
         return f"# {path} ({total} lines) - not Python; use read_lines"
 
     async def read_lines(self, path: str, start: int, end: int) -> str:
-        lines = (await self.file_text(path)).splitlines()
+        lines = (await self._open(path)).splitlines()
         if not lines:
             return f"# {path} is empty"
         start = max(1, int(start))

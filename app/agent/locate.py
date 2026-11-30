@@ -10,16 +10,37 @@ import anyio
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.agent.analyze import BugAnalysis, ticket_message
+from app.agent.budget import TokenPacer, estimate_request_tokens, trim_old_tool_results
 from app.agent.repo_reader import RepoReader
 from app.agent.tickets import BugTicket
+from app.agent.verify import verify_location
 from app.config import get_settings
 from app.llm_clients import get_openai_client
 from app.prompts import load_prompt
-from app.agent.verify import verify_location
 
 logger = logging.getLogger(__name__)
 
-MAX_STEPS = 8
+MAX_STEPS = 10
+MAX_RETRIES_PER_STEP = 3
+RATE_LIMIT_WAIT_SECONDS = 20
+PROMPT_VERSION = "v2"
+TOOL_NAMES = "list_folder, outline_file, read_lines, search, submit_location"
+
+
+def _is_tool_call_rejection(error: Exception) -> bool:
+    """Groq rejects a bad tool call itself (HTTP 400): unknown tool, missing argument or invalid JSON."""
+    text = str(error).lower()
+    return "tool call validation failed" in text or "failed to parse tool call arguments" in text
+
+
+def is_daily_limit(error: object) -> bool:
+    """429 on tokens or requests per DAY: waiting 20 seconds will not help."""
+    return "per day" in str(error)
+
+
+def _is_rate_limit(error: Exception) -> bool:
+    """429 on the per-MINUTE limit: waiting a little fixes it (a 413 or a daily limit does not)."""
+    return "Error code: 429" in str(error) and not is_daily_limit(error)
 
 
 class LocateFailedError(Exception):
@@ -49,6 +70,9 @@ class LocateRun:
     output_tokens: int
     tools_used: list[str] = field(default_factory=list)
     rejected_submissions: int = 0
+    rejected_tool_calls: int = 0
+    trimmed_results: int = 0
+    waited_seconds: float = 0.0
 
 
 def _function(name: str, description: str, properties: dict, required: list[str]) -> dict:
@@ -77,13 +101,19 @@ TOOLS = [
     ),
     _function(
         "read_lines",
-        "Read a range of lines (max 150) from a file, with line numbers.",
+        "Read a range of lines (max 100) from a file, with line numbers.",
         {
             "path": {"type": "string"},
             "start": {"type": "integer", "minimum": 1},
             "end": {"type": "integer", "minimum": 1},
         },
         ["path", "start", "end"],
+    ),
+    _function(
+        "search",
+        "Case-insensitive text search in the Python files under app/. Returns up to 15 'path:line: code'.",
+        {"text": {"type": "string"}},
+        ["text"],
     ),
     _function(
         "submit_location",
@@ -120,9 +150,26 @@ async def _run_tool(reader: RepoReader, name: str, arguments: dict) -> str:
             return await reader.outline(arguments["path"])
         if name == "read_lines":
             return await reader.read_lines(arguments["path"], arguments["start"], arguments["end"])
+        if name == "search":
+            return await reader.search(arguments["text"])
         return f"Unknown tool: {name}"
     except Exception as error:  # noqa: BLE001 - report any failure back to the model
         return f"ERROR: {type(error).__name__}: {error}"
+
+
+async def _ask_model(chat: Callable, messages: list[dict], pacer: TokenPacer, max_output: int) -> Any:
+    """One model call that respects the per-minute budget; waits and retries on 429."""
+    for attempt in range(1, MAX_RETRIES_PER_STEP + 1):
+        await pacer.wait_for(estimate_request_tokens(messages, TOOLS, max_output))
+        try:
+            return await anyio.to_thread.run_sync(chat, messages, TOOLS)
+        except Exception as error:
+            if not _is_rate_limit(error) or attempt == MAX_RETRIES_PER_STEP:
+                raise
+            logger.warning("llm_rate_limited", extra={"extra_fields": {"attempt": attempt}})
+            pacer.waited_seconds += RATE_LIMIT_WAIT_SECONDS
+            await pacer.sleep(RATE_LIMIT_WAIT_SECONDS)
+    raise AssertionError("unreachable")
 
 
 async def locate_bug(
@@ -130,11 +177,14 @@ async def locate_bug(
     analysis: BugAnalysis,
     reader: RepoReader,
     chat: Callable[[list[dict], list[dict]], Any] = _default_chat,
+    pacer: TokenPacer | None = None,
 ) -> LocateRun:
     """Let the model explore with read-only tools until it submits a location."""
+    pacer = pacer or TokenPacer()
+    max_output = get_settings().llm_max_output_tokens
     root = await reader.list_folder("app/")
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": load_prompt("bugfix_locate", "v1")},
+        {"role": "system", "content": load_prompt("bugfix_locate", PROMPT_VERSION)},
         {
             "role": "user",
             "content": (
@@ -147,9 +197,29 @@ async def locate_bug(
     tools_used: list[str] = []
     input_tokens = output_tokens = 0
     rejected = 0
+    bad_tool_calls = 0
 
+    trimmed = 0
     for step in range(1, MAX_STEPS + 1):
-        response = await anyio.to_thread.run_sync(chat, messages, TOOLS)
+        # Keep the request small: stub old tool results, all of them if still too big.
+        trimmed += trim_old_tool_results(messages, keep_last=2)
+        if estimate_request_tokens(messages, TOOLS, max_output) > pacer.budget:
+            trimmed += trim_old_tool_results(messages, keep_last=0, min_chars=200)
+        try:
+            response = await _ask_model(chat, messages, pacer, max_output)
+        except Exception as error:
+            if not _is_tool_call_rejection(error):
+                raise
+            bad_tool_calls += 1
+            detail = str(error).split("validation failed:")[-1].strip()[:300]
+            messages.append(
+                {
+                    "role": "user",
+                    "content": f"Your last tool call was rejected: {detail}\n"
+                    f"Only these tools exist: {TOOL_NAMES}. Always pass every required argument.",
+                }
+            )
+            continue
         if response.usage:
             input_tokens += response.usage.prompt_tokens
             output_tokens += response.usage.completion_tokens
@@ -200,9 +270,14 @@ async def locate_bug(
                         logger.info(
                             "bug_located",
                             extra={"extra_fields": {"bug_id": ticket.id, "steps": step, "file": result.file,
-                                                    "tools_used": len(tools_used), "rejected": rejected}},
+                                                    "tools_used": len(tools_used), "rejected": rejected,
+                                                    "rejected_tool_calls": bad_tool_calls,
+                                                    "waited_seconds": round(pacer.waited_seconds, 1)}},
                         )
-                        return LocateRun(result, step, input_tokens, output_tokens, tools_used, rejected)
+                        return LocateRun(
+                            result, step, input_tokens, output_tokens, tools_used, rejected,
+                            bad_tool_calls, trimmed, round(pacer.waited_seconds, 1),
+                        )
             elif arguments is None:
                 content = "ERROR: arguments were not valid JSON."
             else:

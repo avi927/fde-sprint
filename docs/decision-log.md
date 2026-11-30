@@ -395,3 +395,44 @@ Entries with numbers link to the evidence (eval result files in `evals/results/`
 - **Decision:** Read text from `TextContent` and `EmbeddedResource` (text resources).
 - **Why:** get_file_contents returns the file as an EmbeddedResource; reading only
   TextContent silently dropped the file.
+
+
+## Day 9 — Mon 30 Nov 2026 (bug-fix agent, project day 4)
+
+### D9-1: Fixed workflow, not a free agent
+- **Decision:** Step 1 *analyze* (one structured LLM call → `BugAnalysis`, up to 3 attempts
+  with feedback), then step 2 *locate* (a small tool loop, max 10 steps).
+- **Why:** Each step can be tested and measured on its own; the LLM only decides what it must.
+
+### D9-2: Shrink tool results before the LLM
+- **Decision:** Compact folder listings, numbered file lines, 10K character cap.
+- **Why:** Raw MCP output is mostly noise (sizes, SHAs, URLs) and costs tokens.
+
+### D9-3: Our own read-only exploration tools on top of MCP
+- **Decision:** The LLM gets `list_folder`, `outline_file` (via `ast`), `read_lines`
+  (max 100) and `search` (max 15 hits, local, case-insensitive). All of them read
+  through the policy-checked hub with `get_file_contents`.
+- **Why:** Smaller, safer, easier tools for the model. GitHub code search returned
+  nothing for this repo, so search runs on files we already fetched.
+
+### D9-4: Verify the model's answer in code
+- **Decision:** A submitted location is accepted only if the file was opened, the symbol
+  exists in it, and the line range is valid and overlaps the symbol. Otherwise the model
+  gets the problems as feedback.
+- **Why:** LLMs state wrong line numbers confidently; code checks facts, not words.
+
+### D9-5: Versioned prompts without hints
+- **Decision:** `bugfix_locate_v2` lists the only tools that exist and asks the model to
+  open a file before submitting. Prompt examples use neutral names only.
+- **Why:** v1 led to calls to non-existent tools; an example word gave away a planted bug.
+
+### D9-6: Eval with a hidden answer key
+- **Decision:** `evals/bugfix_cases.json` lives on main only (not on bug-playground).
+  Score = file hit and symbol hit. Infrastructure errors (rate limits, servers) are
+  reported separately and not scored; agent failures count as misses.
+
+### D9-7: Stay inside Groq's free tier (8K tokens/minute, 200K tokens/day)
+- **Decision:** Trim old tool results (keep the last 2), a 60-second token pacer, smaller
+  read/search caps, retry 429 per-minute limits only, stop the eval on the daily limit.
+- **Evidence:** Bug 14098 went from ~15K to 6K input tokens. One full eval ≈ 40K tokens,
+  about 20% of a day's budget.  
