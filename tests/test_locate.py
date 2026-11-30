@@ -11,6 +11,7 @@ from app.agent.locate import LocateFailedError, _is_tool_call_rejection, locate_
 from app.agent.repo_reader import RepoReader, outline_python
 from app.agent.tickets import BugTicket
 from app.agent.budget import TRIMMED, TokenPacer
+from app.agent.repo_reader import RepoReader, outline_python, strip_download_note
 
 SOURCE = '''"""Doc."""
 
@@ -273,3 +274,9 @@ def test_daily_limit_is_not_retried():
     with pytest.raises(RuntimeError, match="per day"):
         run_locate(DailyLimit([]), TokenPacer(tokens_per_minute=10**9, sleep=fake_sleep))
     assert slept == []  # no pointless 20-second retries    
+
+
+
+def test_file_text_is_exact_including_the_final_newline():
+    assert strip_download_note("successfully downloaded text file (SHA: 1)\nx = 1\n") == "x = 1\n"
+    assert strip_download_note("x = 1\n") == "x = 1\n"    

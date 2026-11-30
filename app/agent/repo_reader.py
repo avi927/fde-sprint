@@ -15,11 +15,10 @@ class RepoReadError(Exception):
 
 
 def strip_download_note(raw: str) -> str:
-    lines = raw.splitlines()
-    if lines and lines[0].startswith(_DOWNLOAD_NOTE):
-        lines = lines[1:]
-    return "\n".join(lines)
-
+    """Remove the server's first line ('successfully downloaded ...'); keep the file text EXACTLY."""
+    if raw.startswith(_DOWNLOAD_NOTE):
+        return raw.partition("\n")[2]
+    return raw
 
 def outline_python(source: str) -> str:
     """Module constants, classes and functions with line ranges, e.g. '  137-148  def reciprocal_rank_fusion'."""
