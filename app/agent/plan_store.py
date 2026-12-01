@@ -26,8 +26,23 @@ INSERT INTO bugfix_plans (
 
 SELECT_SQL = """
 SELECT id, bug_id, status, base_branch, file_path, symbol, base_sha256, diff, patched_content,
-       explanation, confidence, created_at, decided_at
+       explanation, confidence, created_at, decided_at, branch, pr_url, publish_error
 FROM bugfix_plans WHERE id = %s
+"""
+
+LIST_SQL = """
+SELECT id, bug_id, status, file_path, created_at, pr_url
+FROM bugfix_plans ORDER BY id DESC LIMIT %s
+"""
+
+PUBLISHED_SQL = """
+UPDATE bugfix_plans SET status = 'published', branch = %s, pr_url = %s
+WHERE id = %s AND status = 'approved'
+"""
+
+FAILED_SQL = """
+UPDATE bugfix_plans SET status = 'failed', publish_error = %s
+WHERE id = %s AND status = 'approved'
 """
 
 # Only a 'proposed' plan can be decided, and only once.
@@ -53,6 +68,9 @@ class StoredPlan:
     confidence: str
     created_at: datetime
     decided_at: datetime | None
+    branch: str | None = None
+    pr_url: str | None = None
+    publish_error: str | None = None
 
 
 def sha256_text(text: str) -> str:
@@ -95,3 +113,16 @@ def decide_plan(conn: psycopg.Connection, plan_id: int, status: str) -> bool:
     if status not in ("approved", "rejected"):
         raise ValueError(f"Unknown decision: {status}")
     return conn.execute(DECIDE_SQL, (status, plan_id)).fetchone() is not None
+
+
+def list_plans(conn: psycopg.Connection, limit: int = 10) -> list[tuple]:
+    """Newest plans first: (id, bug_id, status, file_path, created_at, pr_url)."""
+    return conn.execute(LIST_SQL, (limit,)).fetchall()
+
+
+def record_published(conn: psycopg.Connection, plan_id: int, branch: str, pr_url: str | None) -> None:
+    conn.execute(PUBLISHED_SQL, (branch, pr_url, plan_id))
+
+
+def record_failed(conn: psycopg.Connection, plan_id: int, error: str) -> None:
+    conn.execute(FAILED_SQL, (error[:500], plan_id))
