@@ -9,7 +9,7 @@ import anyio
 
 from app.agent.analyze import AnalysisFailedError
 from app.agent.hub import McpHub
-from app.agent.locate import LocateFailedError
+from app.agent.locate import LocateFailedError, is_daily_limit
 from app.agent.pipeline import plan_fix, render_plan
 from app.agent.plan_store import save_plan
 from app.agent.propose import ProposeFailedError
@@ -25,6 +25,11 @@ async def main(bug_id: int) -> None:
             plan = await plan_fix(bug_id, hub)
         except AGENT_FAILURES as error:
             print(f"AGENT FAILED ({type(error).__name__}): {error}")
+            return
+        except Exception as error:
+            if not is_daily_limit(error):
+                raise
+            print("Groq daily token limit reached. It is a rolling 24-hour window; try again later.")
             return
     print(render_plan(plan))
 
