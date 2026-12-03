@@ -32,6 +32,6 @@ def test_rate_limits_and_server_errors_are_infra():
 
 
 def test_account_ids_are_redacted_from_saved_errors():
-    text = redact("Rate limit reached in organization `org_01abcDEF123` on tokens per day")
-    assert "org_01abcDEF123" not in text
-    assert "org_[redacted]" in text    
+    text = redact("Rate limit reached in organization `org_EXAMPLE123` on tokens per day")
+    assert "org_EXAMPLE123" not in text
+    assert "org_[redacted]" in text
