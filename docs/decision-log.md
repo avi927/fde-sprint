@@ -436,3 +436,58 @@ Entries with numbers link to the evidence (eval result files in `evals/results/`
   read/search caps, retry 429 per-minute limits only, stop the eval on the daily limit.
 - **Evidence:** Bug 14098 went from ~15K to 6K input tokens. One full eval ≈ 40K tokens,
   about 20% of a day's budget.  
+
+
+
+## Day 10 — Tue 1 Dec 2026 (bug-fix agent, project day 5)
+
+### D10-1: The model describes a fix as exact text replacements
+- **Decision:** Each edit is `{"old": exact current text, "new": replacement}`; `old` must
+  appear exactly once. No line numbers, no whole-file rewrites.
+- **Why:** Models miscount lines; whole files hide unrelated changes. Exact text is checkable.
+
+### D10-2: Every fix is checked in code before anyone sees it
+- **Decision:** Same path rule as the write policy (`app/` only, never `tests/`, no `..`),
+  still valid Python (`ast.parse`), at most 20 changed lines, only the located file.
+  Problems go back to the model as feedback (max 3 attempts).
+
+### D10-3: Keep files byte-exact, including line endings
+- **Decision:** Match and diff with `\n`, then restore the file's own line endings (CRLF).
+  Mixed line endings are refused.
+- **Why:** The repo has Windows files; the first live fix failed on `\r\n`. A PR must change
+  only real code.
+
+### D10-4: Save plans with a fingerprint
+- **Decision:** `bugfix_plans` (migration 006) stores the diff, the full patched file and a
+  SHA-256 of the original file. The database itself refuses paths outside `app/`.
+  A plan can be decided only once (`UPDATE ... WHERE status = 'proposed'`).
+- **Why:** An approval must push exactly what a human reviewed, never a re-generated fix.
+
+## Day 11 — Wed 2 to Thu 3 Dec 2026 (bug-fix agent, project day 6)
+
+### D11-1: Claim first, then write to GitHub
+- **Decision:** Fingerprint check → claim the plan (own committed transaction) → create
+  branch → push the stored file → open a **draft** PR → record the PR link.
+  A GitHub failure halfway is recorded as `failed`, with clean-up instructions.
+- **Why:** GitHub writes can't be rolled back; an honest record beats a hidden half-state.
+
+### D11-2: Writes only after a typed human approval
+- **Decision:** `McpHub(writes_approved=True)` exists in one place: `review_plan approve N`,
+  after the developer types `approve N`.
+
+### D11-3: Model text is untrusted, even in a PR
+- **Decision:** `@mentions` in the explanation are neutralized; the diff sits in a code fence
+  it cannot break out of.
+
+### D11-4: GitHub rulesets as the platform safety layer
+- **Decision:** `bug-playground` changes only through PRs (no direct push, no force push,
+  no deletion, no bypass). `main`: no force push, no deletion.
+- **Note:** PRs are authored by my account (personal token). For company use, the agent
+  needs its own bot identity (GitHub App) so others can review its PRs.
+
+### D11-5: Test fakes must copy the real system's awkward cases
+- **Finding:** `search` failed on every call because the empty `app/__init__.py` comes back
+  as a resource without text, which the MCP SDK rejects. The fake hub never did that.
+- **Decision:** Skip empty files, survive unreadable ones, keep a step trace for failed runs,
+  and use a realistic fake in tests.
+- **Evidence:** Eval went from 2/4 to **5/5** scored bugs (file and symbol), 4.4 steps on average.

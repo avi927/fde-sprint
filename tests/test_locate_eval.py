@@ -2,7 +2,7 @@
 
 from scripts.run_locate_eval import score_case
 from app.agent.locate import LocateFailedError
-from scripts.run_locate_eval import error_kind, score_case
+from scripts.run_locate_eval import error_kind, redact, score_case
 
 CASE = {"expected_files": ["app/context.py"], "expected_symbols": ["build_context"]}
 
@@ -29,3 +29,9 @@ def test_agent_failures_are_scored_as_misses():
 
 def test_rate_limits_and_server_errors_are_infra():
     assert error_kind(RuntimeError("Error code: 413 - Request too large")) == "infra"    
+
+
+def test_account_ids_are_redacted_from_saved_errors():
+    text = redact("Rate limit reached in organization `org_01abcDEF123` on tokens per day")
+    assert "org_01abcDEF123" not in text
+    assert "org_[redacted]" in text    

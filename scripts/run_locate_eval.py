@@ -8,8 +8,9 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-
+import json
 import anyio
+import re
 
 from app.agent.analyze import AnalysisFailedError, analyze_bug
 from app.agent.budget import TokenPacer
@@ -24,6 +25,10 @@ CASES_PATH = PROJECT_ROOT / "evals" / "bugfix_cases.json"
 RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
 ANALYZE_RESERVE = 2_000  # tokens: analysis prompt + ticket + max output
 AGENT_FAILURES = (AnalysisFailedError, LocateFailedError)  # the agent tried and failed
+
+def redact(text: str) -> str:
+    """Provider account ids appear in rate-limit messages; never save them in result files."""
+    return re.sub(r"org_[A-Za-z0-9]+", "org_[redacted]", text)
 
 
 def error_kind(error: Exception) -> str:
@@ -52,7 +57,7 @@ async def run_case(hub: McpHub, case: dict, pacer: TokenPacer) -> dict:
         analysis, usage = analyze_bug(ticket)
         run = await locate_bug(ticket, analysis, RepoReader(hub, settings.github_base_branch), pacer=pacer)
     except Exception as error:  # noqa: BLE001 - one failing bug must not stop the eval
-        row.update({"error": f"{type(error).__name__}: {error}"[:300], "error_kind": error_kind(error),
+        row.update({"error": redact(f"{type(error).__name__}: {error}")[:300], "error_kind": error_kind(error),
                     "daily_limit": is_daily_limit(error), **score_case(case, None, None)})
         return row
 
