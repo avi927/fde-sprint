@@ -84,16 +84,26 @@ class RepoReader:
         if not needle:
             return "ERROR: empty search text"
         raw = await self.hub.call("github", "get_file_contents", self._arguments(folder))
-        paths = [e["path"] for e in json.loads(raw) if e.get("type") == "file" and e["path"].endswith(".py")]
+        paths = [
+            e["path"] for e in json.loads(raw)
+            if e.get("type") == "file" and e["path"].endswith(".py") and e.get("size", 1) > 0  # empty: nothing to find
+        ]
         hits: list[str] = []
+        unreadable: list[str] = []
         for path in sorted(paths):
-            for number, line in enumerate((await self.file_text(path)).splitlines(), start=1):
+            try:
+                source = await self.file_text(path)
+            except Exception:  # noqa: BLE001 - one unreadable file must not break the whole search
+                unreadable.append(path)
+                continue
+            for number, line in enumerate(source.splitlines(), start=1):
                 if needle in line.lower():
                     hits.append(f"{path}:{number}: {line.strip()[:160]}")
+        note = f"\n(could not read: {', '.join(unreadable)})" if unreadable else ""
         if not hits:
-            return f"No matches for {text!r} in {folder}"
+            return f"No matches for {text!r} in {folder}{note}"
         more = f"\n... {len(hits) - MAX_SEARCH_HITS} more matches" if len(hits) > MAX_SEARCH_HITS else ""
-        return "\n".join(hits[:MAX_SEARCH_HITS]) + more
+        return "\n".join(hits[:MAX_SEARCH_HITS]) + more + note
 
     async def outline(self, path: str) -> str:
         text = await self._open(path)

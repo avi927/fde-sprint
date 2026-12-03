@@ -28,9 +28,13 @@ TOOL_NAMES = "list_folder, outline_file, read_lines, search, submit_location"
 
 
 def _is_tool_call_rejection(error: Exception) -> bool:
-    """Groq rejects a bad tool call itself (HTTP 400): unknown tool, missing argument or invalid JSON."""
+    """Groq refused the model's output itself (HTTP 400): bad tool call, invalid JSON, or unparsable output."""
     text = str(error).lower()
-    return "tool call validation failed" in text or "failed to parse tool call arguments" in text
+    return (
+        "tool call validation failed" in text
+        or "failed to parse tool call arguments" in text
+        or "parsing failed" in text
+    )
 
 
 def is_daily_limit(error: object) -> bool:
@@ -45,6 +49,10 @@ def _is_rate_limit(error: Exception) -> bool:
 
 class LocateFailedError(Exception):
     """Raised when the model doesn't submit a valid location within the step limit."""
+
+    def __init__(self, message: str, trace: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.trace = trace or []  # one short line per step, to see what the model did
 
 
 class LocateResult(BaseModel):
@@ -198,6 +206,7 @@ async def locate_bug(
     input_tokens = output_tokens = 0
     rejected = 0
     bad_tool_calls = 0
+    trace: list[str] = []
 
     trimmed = 0
     for step in range(1, MAX_STEPS + 1):
@@ -211,6 +220,7 @@ async def locate_bug(
             if not _is_tool_call_rejection(error):
                 raise
             bad_tool_calls += 1
+            trace.append(f"{step}: (output rejected by Groq)")
             detail = str(error).split("validation failed:")[-1].strip()[:300]
             messages.append(
                 {
@@ -226,6 +236,7 @@ async def locate_bug(
         message = response.choices[0].message
 
         if not message.tool_calls:
+            trace.append(f"{step}: (answered without a tool call)")
             messages.append({"role": "assistant", "content": message.content or ""})
             messages.append({"role": "user", "content": "Use the tools. Finish by calling submit_location."})
             continue
@@ -264,6 +275,8 @@ async def locate_bug(
                     )
                     if problems:
                         rejected += 1
+                        trace.append(f"{step}: submit {result.file}::{result.function} "
+                                     f"{result.start_line}-{result.end_line} REJECTED: {'; '.join(problems)}")
                         content = "Your submission failed verification:\n- " + "\n- ".join(problems)
                         content += "\nFix this and call submit_location again."
                     else:
@@ -282,7 +295,9 @@ async def locate_bug(
                 content = "ERROR: arguments were not valid JSON."
             else:
                 content = await _run_tool(reader, name, arguments)
+                outcome = " -> ERROR" if content.startswith("ERROR") else ""
+                trace.append(f"{step}: {name} {json.dumps(arguments)[:100]}{outcome}")
 
             messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
 
-    raise LocateFailedError(f"No valid location for bug {ticket.id} after {MAX_STEPS} steps")
+    raise LocateFailedError(f"No valid location for bug {ticket.id} after {MAX_STEPS} steps", trace)

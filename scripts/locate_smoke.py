@@ -10,7 +10,7 @@ import anyio
 
 from app.agent.analyze import analyze_bug
 from app.agent.hub import McpHub
-from app.agent.locate import locate_bug
+from app.agent.locate import LocateFailedError, locate_bug
 from app.agent.repo_reader import RepoReader
 from app.agent.tickets import BUG_FIELDS, parse_bug
 from app.config import get_settings
@@ -34,7 +34,13 @@ async def main(bug_ids: list[int]) -> None:
             ticket = parse_bug(raw)
             analysis, usage = analyze_bug(ticket)
             reader = RepoReader(hub, settings.github_base_branch)
-            run = await locate_bug(ticket, analysis, reader)
+            try:
+                run = await locate_bug(ticket, analysis, reader)
+            except LocateFailedError as error:
+                print(f"\n=== Bug {ticket.id}: {ticket.title}\nFAILED: {error}")
+                print(f"search terms: {analysis.search_terms}")
+                print("\n".join(error.trace))
+                continue
 
             print(f"\n=== Bug {ticket.id}: {ticket.title}")
             print(run.result.model_dump_json(indent=2))

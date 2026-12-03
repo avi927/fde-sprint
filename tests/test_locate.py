@@ -279,4 +279,53 @@ def test_daily_limit_is_not_retried():
 
 def test_file_text_is_exact_including_the_final_newline():
     assert strip_download_note("successfully downloaded text file (SHA: 1)\nx = 1\n") == "x = 1\n"
-    assert strip_download_note("x = 1\n") == "x = 1\n"    
+    assert strip_download_note("x = 1\n") == "x = 1\n"
+
+
+
+def test_unparsable_model_output_counts_as_a_rejected_tool_call():
+    assert _is_tool_call_rejection(RuntimeError("Error code: 400 - Parsing failed. The model generated output that could not be parsed."))
+
+
+def test_failure_keeps_a_trace_of_every_step():
+    chat = FakeChat([reply(tool_call("outline_file", {"path": "app/calc.py"}, f"c{i}")) for i in range(10)])
+    with pytest.raises(LocateFailedError) as error:
+        run_locate(chat)
+    assert len(error.value.trace) == 10
+    assert error.value.trace[0].startswith("1: outline_file")
+
+
+
+class RealisticHub(FakeHub):
+    """Like the real GitHub server: the folder has an empty __init__.py, and fetching an
+    empty file fails inside the MCP client (the server sends a resource without text)."""
+
+    LISTING = json.dumps([
+        {"type": "file", "path": "app/__init__.py", "size": 0},
+        {"type": "file", "path": "app/calc.py", "size": 90},
+        {"type": "file", "path": "app/odd.py", "size": 10},
+    ])
+
+    async def call(self, server, tool, arguments):
+        self.calls.append(arguments["path"])
+        if arguments["path"].endswith("/"):
+            return self.LISTING
+        if arguments["path"] in ("app/__init__.py", "app/odd.py"):
+            raise RuntimeError("14 validation errors for CallToolResult")
+        return "successfully downloaded text file (SHA: 1)\n" + SOURCE
+
+
+def test_search_skips_empty_files_and_survives_unreadable_ones():
+    hub = RealisticHub()
+    text = anyio.run(RepoReader(hub, "bug-playground").search, "total - 1")
+    assert "app/calc.py:10:" in text
+    assert "(could not read: app/odd.py)" in text
+    assert "app/__init__.py" not in hub.calls  # size 0: never fetched
+
+
+def test_trace_marks_tool_errors():
+    chat = FakeChat([reply(tool_call("read_lines", {"path": "app/calc.py", "start": 999, "end": 1000}, f"c{i}"))
+                     for i in range(10)])
+    with pytest.raises(LocateFailedError) as error:
+        run_locate(chat)
+    assert error.value.trace[0].endswith("-> ERROR")    
