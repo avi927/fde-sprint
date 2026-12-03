@@ -15,7 +15,6 @@ from app.agent.patch import Edit, FixProposal, build_patch
 from app.agent.pipeline import FixPlan
 from app.agent.plan_store import decide_plan, get_plan, plan_row, save_plan, sha256_text
 from app.agent.tickets import BugTicket
-from app.config import get_settings
 
 SOURCE = "def buggy(a, b):\r\n    total = a + b\r\n    return total - 1\r\n"
 TICKET = BugTicket(id=7, title="BE - Sum is off by one", area="BE", state="New", priority=2,
@@ -51,25 +50,6 @@ def test_row_contains_no_ticket_text():
 def test_fingerprint_changes_when_the_file_changes():
     assert sha256_text("a = 1\n") != sha256_text("a = 1\r\n")
 
-
-@pytest.fixture
-def db():
-    """A connection whose changes are rolled back after the test."""
-    url = get_settings().database_url
-    if url is None:
-        pytest.skip("DATABASE_URL is not set")
-    try:
-        conn = psycopg.connect(url.get_secret_value(), connect_timeout=3)
-    except psycopg.OperationalError:
-        pytest.skip("Postgres is not running")
-    if conn.execute("SELECT to_regclass('bugfix_plans')").fetchone()[0] is None:
-        conn.close()
-        pytest.skip("Run migrations first: python -m scripts.migrate")
-    try:
-        yield conn
-    finally:
-        conn.rollback()
-        conn.close()
 
 
 def test_save_and_load_round_trip(db):
