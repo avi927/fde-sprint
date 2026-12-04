@@ -21,7 +21,7 @@ class GetOrderStatusArgs(BaseModel):
     """Arguments for get_order_status, validated before the tool runs."""
 
     order_id: str = Field(
-        pattern=r"^\d{4}$",
+        pattern=r"^\d{3}$",
         description="The 4-digit order number, without the # sign. Example: 4521",
     )
 
