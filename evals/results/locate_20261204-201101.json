@@ -1,0 +1,176 @@
+[
+  {
+    "bug_id": 14098,
+    "name": "chunk-overlap-boundary",
+    "prompt": "bugfix_locate_v2",
+    "file": "app/chunking.py",
+    "symbol": "_overlap_tail",
+    "lines": [
+      58,
+      68
+    ],
+    "confidence": "high",
+    "steps": 9,
+    "rejected": 0,
+    "rejected_tool_calls": 0,
+    "tools": [
+      "outline_file",
+      "read_lines",
+      "read_lines",
+      "read_lines",
+      "read_lines",
+      "read_lines",
+      "read_lines",
+      "read_lines",
+      "submit_location"
+    ],
+    "trimmed": 5,
+    "waited_seconds": 233.6,
+    "tokens_in": 18723,
+    "tokens_out": 1636,
+    "file_hit": true,
+    "symbol_hit": true
+  },
+  {
+    "bug_id": 14099,
+    "name": "rrf-rank-start",
+    "prompt": "bugfix_locate_v2",
+    "file": "app/search.py",
+    "symbol": "reciprocal_rank_fusion",
+    "lines": [
+      143,
+      144
+    ],
+    "confidence": "high",
+    "steps": 5,
+    "rejected": 0,
+    "rejected_tool_calls": 0,
+    "tools": [
+      "search",
+      "outline_file",
+      "read_lines",
+      "submit_location"
+    ],
+    "trimmed": 0,
+    "waited_seconds": 387.0,
+    "tokens_in": 9185,
+    "tokens_out": 826,
+    "file_hit": true,
+    "symbol_hit": true
+  },
+  {
+    "bug_id": 14100,
+    "name": "citation-digits",
+    "prompt": "bugfix_locate_v2",
+    "file": "app/rag.py",
+    "symbol": "_CITATION",
+    "lines": [
+      21,
+      21
+    ],
+    "confidence": "high",
+    "steps": 7,
+    "rejected": 0,
+    "rejected_tool_calls": 0,
+    "tools": [
+      "search",
+      "outline_file",
+      "read_lines",
+      "read_lines",
+      "search",
+      "read_lines",
+      "submit_location"
+    ],
+    "trimmed": 3,
+    "waited_seconds": 599.5,
+    "tokens_in": 12979,
+    "tokens_out": 1403,
+    "file_hit": true,
+    "symbol_hit": true
+  },
+  {
+    "bug_id": 14101,
+    "name": "sanitize-case",
+    "prompt": "bugfix_locate_v2",
+    "file": "app/context.py",
+    "symbol": "_STRUCTURE_TAGS",
+    "lines": [
+      10,
+      10
+    ],
+    "confidence": "high",
+    "steps": 8,
+    "rejected": 0,
+    "rejected_tool_calls": 0,
+    "tools": [
+      "search",
+      "outline_file",
+      "read_lines",
+      "read_lines",
+      "search",
+      "read_lines",
+      "read_lines",
+      "submit_location"
+    ],
+    "trimmed": 2,
+    "waited_seconds": 829.7,
+    "tokens_in": 14901,
+    "tokens_out": 1005,
+    "file_hit": true,
+    "symbol_hit": true
+  },
+  {
+    "bug_id": 14102,
+    "name": "context-budget-boundary",
+    "prompt": "bugfix_locate_v2",
+    "file": "app/context.py",
+    "symbol": "build_context",
+    "lines": [
+      58,
+      60
+    ],
+    "confidence": "high",
+    "steps": 4,
+    "rejected": 0,
+    "rejected_tool_calls": 0,
+    "tools": [
+      "search",
+      "outline_file",
+      "read_lines",
+      "submit_location"
+    ],
+    "trimmed": 1,
+    "waited_seconds": 943.9,
+    "tokens_in": 7181,
+    "tokens_out": 561,
+    "file_hit": true,
+    "symbol_hit": true
+  },
+  {
+    "bug_id": 14103,
+    "name": "json-fence",
+    "prompt": "bugfix_locate_v2",
+    "file": "app/text_utils.py",
+    "symbol": "strip_code_fences",
+    "lines": [
+      9,
+      10
+    ],
+    "confidence": "high",
+    "steps": 4,
+    "rejected": 0,
+    "rejected_tool_calls": 0,
+    "tools": [
+      "search",
+      "outline_file",
+      "read_lines",
+      "submit_location"
+    ],
+    "trimmed": 0,
+    "waited_seconds": 1058.8,
+    "tokens_in": 6594,
+    "tokens_out": 683,
+    "file_hit": true,
+    "symbol_hit": true
+  }
+]
