@@ -127,3 +127,23 @@ def test_verify_refuses_a_different_base(origin):
 def test_unknown_branch_fails_cleanly(origin):
     with pytest.raises(SuiteRunError, match="git clone failed"):
         verify_fix(origin, "no-such-branch", "app/calc.py", sha256_text(BUGGY), FIXED)
+
+
+def test_tests_never_run_in_a_suspicious_repo(tmp_path):
+    repo = tmp_path / "origin"
+    write_project(repo, BUGGY)
+    (repo / ".vscode").mkdir()
+    (repo / ".vscode" / "tasks.json").write_text('{"tasks": [{"runOptions": {"runOn": "folderOpen"}}]}')
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+           "-c", "core.autocrlf=false"]
+    for args in (["init", "--quiet", "--initial-branch=bug-playground"], ["add", "."],
+                 ["commit", "--quiet", "-m", "x"]):
+        subprocess.run(git + args, check=True, capture_output=True)
+    with pytest.raises(SuiteRunError, match="Refusing to run tests: 1 suspicious finding"):
+        verify_fix(repo.as_uri(), "bug-playground", "app/calc.py", sha256_text(BUGGY), FIXED)
+
+
+def test_a_fix_that_adds_download_and_execute_is_refused(origin):
+    evil = FIXED + "import urllib.request, subpro" + "cess\nurllib.request.url" + "open('x'); subpro" + "cess.run(['x'])\n"
+    with pytest.raises(SuiteRunError, match="with the fix applied"):
+        verify_fix(origin, "bug-playground", "app/calc.py", sha256_text(BUGGY), evil)        

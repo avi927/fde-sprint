@@ -7,7 +7,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
-
+from app.agent.preflight import scan_repo
 from app.agent.plan_store import sha256_text
 
 TEST_TIMEOUT_SECONDS = 180
@@ -99,6 +99,12 @@ def clone_branch(repo_url: str, branch: str, dest: Path) -> None:
     if result.returncode != 0:
         raise SuiteRunError(f"git clone failed: {result.stderr.strip()[-300:]}")
 
+def _refuse_if_suspicious(work: Path, what: str) -> None:
+    """Never run tests in a repo that contains code which runs on its own or downloads programs."""
+    findings = scan_repo(work)
+    if findings:
+        listed = "; ".join(str(finding) for finding in findings[:5])
+        raise SuiteRunError(f"Refusing to run tests: {len(findings)} suspicious finding(s) in {what}: {listed}")
 
 def compare(before: SuiteResult, after: SuiteResult) -> FixVerdict:
     return FixVerdict(
@@ -122,7 +128,9 @@ def verify_fix(repo_url: str, branch: str, file_path: str, base_sha256: str, pat
         if sha256_text(target.read_bytes().decode("utf-8")) != base_sha256:
             raise SuiteRunError(f"{file_path} on {branch} is not the version the plan was made for")
 
+        _refuse_if_suspicious(work, "the repository")
         before = run_pytest(work, reports / "before.xml")
         target.write_bytes(patched_content.encode("utf-8"))  # bytes: keep line endings exactly
+        _refuse_if_suspicious(work, "the repository with the fix applied")
         after = run_pytest(work, reports / "after.xml")
     return compare(before, after)
