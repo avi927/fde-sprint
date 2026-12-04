@@ -23,6 +23,8 @@ def describe(plan: StoredPlan) -> str:
         f"  {plan.file_path} :: {plan.symbol} (confidence: {plan.confidence})",
         f"  {plan.explanation}",
     ]
+    if plan.test_summary:
+        lines.append(f"  Tests: {plan.test_summary}")
     if plan.pr_url:
         lines.append(f"  PR: {plan.pr_url}")
     if plan.publish_error:
@@ -59,7 +61,9 @@ def cmd_approve(args: argparse.Namespace) -> None:
     if answer != f"approve {plan.id}":
         print("Not approved. Nothing was changed.")
         return
-
+    print("\nChecking the file on GitHub, then running the repo's tests before and after the fix "
+          "(about 20-60 seconds)...")
+    
     async def publish() -> StoredPlan:
         async with McpHub(writes_approved=True) as hub:  # the only place writes are switched on
             return await approve_and_publish(plan.id, hub)

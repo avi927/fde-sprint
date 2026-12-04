@@ -17,9 +17,9 @@ def db():
     except psycopg.OperationalError:
         pytest.skip("Postgres is not running")
     latest_column = conn.execute(
-        "SELECT 1 FROM information_schema.columns WHERE table_name = 'bugfix_plans' AND column_name = 'pr_url'"
+        "SELECT 1 FROM information_schema.columns WHERE table_name = 'bugfix_plans' AND column_name = 'test_summary'"
     ).fetchone()
-    if latest_column is None:  # migration 007 adds this column
+    if latest_column is None:  # migration 008 adds this column
         conn.close()
         pytest.skip("Run migrations first: python -m scripts.migrate")
     try:

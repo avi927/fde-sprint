@@ -26,7 +26,7 @@ INSERT INTO bugfix_plans (
 
 SELECT_SQL = """
 SELECT id, bug_id, status, base_branch, file_path, symbol, base_sha256, diff, patched_content,
-       explanation, confidence, created_at, decided_at, branch, pr_url, publish_error
+       explanation, confidence, created_at, decided_at, branch, pr_url, publish_error, test_summary
 FROM bugfix_plans WHERE id = %s
 """
 
@@ -38,6 +38,9 @@ FROM bugfix_plans ORDER BY id DESC LIMIT %s
 PUBLISHED_SQL = """
 UPDATE bugfix_plans SET status = 'published', branch = %s, pr_url = %s
 WHERE id = %s AND status = 'approved'
+"""
+TEST_SUMMARY_SQL = """
+UPDATE bugfix_plans SET test_summary = %s WHERE id = %s
 """
 
 FAILED_SQL = """
@@ -71,6 +74,7 @@ class StoredPlan:
     branch: str | None = None
     pr_url: str | None = None
     publish_error: str | None = None
+    test_summary: str | None = None
 
 
 def sha256_text(text: str) -> str:
@@ -126,3 +130,8 @@ def record_published(conn: psycopg.Connection, plan_id: int, branch: str, pr_url
 
 def record_failed(conn: psycopg.Connection, plan_id: int, error: str) -> None:
     conn.execute(FAILED_SQL, (error[:500], plan_id))
+
+
+
+def record_test_summary(conn: psycopg.Connection, plan_id: int, summary: str) -> None:
+    conn.execute(TEST_SUMMARY_SQL, (summary[:500], plan_id))    

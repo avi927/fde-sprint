@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import anyio
 import pytest
-
+from app.agent.suite import SuiteResult, compare
 from app.agent.plan_store import StoredPlan, sha256_text
 from app.agent.policy import RepoTarget, check_call
 from app.agent.publish import (
@@ -95,3 +95,14 @@ def test_a_plan_for_tests_is_blocked_by_the_policy():
 ])
 def test_pr_url_from_different_answers(raw, expected):
     assert pr_url_from(raw) == expected
+
+
+def test_body_without_a_test_run_has_no_tests_section():
+    assert "### Tests" not in pr_body(PLAN)
+
+
+def test_body_lists_fixed_tests():
+    verdict = compare(SuiteResult(frozenset(), frozenset({"tests.test_x::test_a"})),
+                      SuiteResult(frozenset({"tests.test_x::test_a"}), frozenset()))
+    body = pr_body(PLAN, verdict)
+    assert "### Tests" in body and "- fixed: `tests.test_x::test_a`" in body    
