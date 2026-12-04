@@ -491,3 +491,38 @@ Entries with numbers link to the evidence (eval result files in `evals/results/`
 - **Decision:** Skip empty files, survive unreadable ones, keep a step trace for failed runs,
   and use a realistic fake in tests.
 - **Evidence:** Eval went from 2/4 to **5/5** scored bugs (file and symbol), 4.4 steps on average.
+
+
+## Day 12 — Thu 3 to Sat 5 Dec 2026 (bug-fix agent, project day 7)
+
+### D12-1: No PR unless the repo's own tests agree
+- **Decision:** After approval, clone the base branch into a temporary folder, run pytest
+  before and after the fix (JUnit XML), and compare. A PR is opened only if at least one
+  test goes from failing to passing and no test newly fails. The summary goes into the
+  PR and the database (migration 008).
+- **Why:** "fixed" must be proven, not claimed. A test that disappears (e.g. import error)
+  does not count as fixed.
+
+### D12-2: The code under test is treated as untrusted
+- **Decision:** Test runs get only harmless environment variables (no API keys, tokens or
+  database URL), a 180-second limit, and a temporary copy. Files are written as bytes.
+- **Open:** Full isolation (container, no network) is Day 13.
+
+### D12-3: Humans define "correct"; the agent never edits tests
+- **Decision:** The fixing test is written by a human (here: a unit test per planted bug).
+  The agent only changes `app/`. Option for later: the agent suggests a test that a human
+  approves.
+
+### D12-4: Security incident — malicious files in the repo
+- **Finding:** A VS Code task that ran obfuscated JavaScript when the folder was opened
+  (since 20 Nov), and a Python file that loaded code from a blockchain transaction
+  (27 Nov), had been committed. `.gitignore` had been changed to stop ignoring `.env`.
+- **Actions:** Removed from `main` and `bug-playground` (PR), `.vscode/` ignored, `.env` was
+  never pushed (checked every branch). Reported for IT follow-up; credentials to be rotated.
+- **Lesson:** Never open untrusted projects with automatic tasks enabled; review every
+  file in a commit, not just the ones you meant to change.
+
+### D12-5: Blind test
+- **Result:** Bug 14137 (planted by a human, unknown to the agent and the eval) was located
+  in `app/tools.py :: GetOrderStatusArgs` and fixed with a 1-line change, verified by the
+  tests, as draft PR #6.
