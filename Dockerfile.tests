@@ -1,0 +1,16 @@
+# Day 13: the image the agent uses to run a repository's tests in isolation (see app/agent/suite.py).
+# Build it once (and again after requirements.txt changes):
+#   docker build -f Dockerfile.tests -t fde-sprint-tests:latest .
+FROM python:3.14-slim
+
+COPY requirements.txt /tmp/requirements.txt
+
+# pip freeze on Windows lists Windows-only packages; they don't exist for Linux, so leave them out.
+RUN grep -viE '^(pywin32|pywinpty|win32[-_]setctime)==' /tmp/requirements.txt > /tmp/requirements-linux.txt \
+ && pip install --no-cache-dir -r /tmp/requirements-linux.txt \
+ && rm /tmp/requirements.txt /tmp/requirements-linux.txt \
+ && useradd --create-home --uid 10001 tester
+
+# Never run the tests as root inside the container.
+USER tester
+WORKDIR /work

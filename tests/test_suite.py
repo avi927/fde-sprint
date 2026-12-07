@@ -6,7 +6,8 @@ import pytest
 
 from app.agent.plan_store import sha256_text
 from app.agent.suite import (
-    SuiteResult, SuiteRunError, compare, parse_junit, run_pytest, safe_env, verify_fix,
+    SuiteResult, SuiteRunError, compare, docker_command, docker_image_ready, parse_junit, run_pytest,
+    run_pytest_in_docker, safe_env, verify_fix,
 )
 
 BUGGY = "def total(a, b):\n    return a + b - 1\n\n\ndef double(x):\n    return 2 * x\n"
@@ -106,7 +107,7 @@ def origin(tmp_path):
 
 
 def test_verify_a_good_fix(origin):
-    verdict = verify_fix(origin, "bug-playground", "app/calc.py", sha256_text(BUGGY), FIXED)
+    verdict = verify_fix(origin, "bug-playground", "app/calc.py", sha256_text(BUGGY), FIXED, runner=run_pytest)
     assert verdict.ok
     assert verdict.fixed == {"tests.test_calc::test_total"}
     assert "fixed 1, newly broken 0" in verdict.summary()
@@ -114,19 +115,19 @@ def test_verify_a_good_fix(origin):
 
 def test_verify_a_fix_that_breaks_something(origin):
     bad = FIXED.replace("2 * x", "3 * x")
-    verdict = verify_fix(origin, "bug-playground", "app/calc.py", sha256_text(BUGGY), bad)
+    verdict = verify_fix(origin, "bug-playground", "app/calc.py", sha256_text(BUGGY), bad, runner=run_pytest)
     assert not verdict.ok
     assert verdict.broken == {"tests.test_calc::test_double"}
 
 
 def test_verify_refuses_a_different_base(origin):
     with pytest.raises(SuiteRunError, match="not the version the plan was made for"):
-        verify_fix(origin, "bug-playground", "app/calc.py", sha256_text("something else"), FIXED)
+        verify_fix(origin, "bug-playground", "app/calc.py", sha256_text("something else"), FIXED, runner=run_pytest)
 
 
 def test_unknown_branch_fails_cleanly(origin):
     with pytest.raises(SuiteRunError, match="git clone failed"):
-        verify_fix(origin, "no-such-branch", "app/calc.py", sha256_text(BUGGY), FIXED)
+        verify_fix(origin, "no-such-branch", "app/calc.py", sha256_text(BUGGY), FIXED, runner=run_pytest)
 
 
 def test_tests_never_run_in_a_suspicious_repo(tmp_path):
@@ -140,10 +141,58 @@ def test_tests_never_run_in_a_suspicious_repo(tmp_path):
                  ["commit", "--quiet", "-m", "x"]):
         subprocess.run(git + args, check=True, capture_output=True)
     with pytest.raises(SuiteRunError, match="Refusing to run tests: 1 suspicious finding"):
-        verify_fix(repo.as_uri(), "bug-playground", "app/calc.py", sha256_text(BUGGY), FIXED)
+        verify_fix(repo.as_uri(), "bug-playground", "app/calc.py", sha256_text(BUGGY), FIXED, runner=run_pytest)
 
 
 def test_a_fix_that_adds_download_and_execute_is_refused(origin):
     evil = FIXED + "import urllib.request, subpro" + "cess\nurllib.request.url" + "open('x'); subpro" + "cess.run(['x'])\n"
     with pytest.raises(SuiteRunError, match="with the fix applied"):
-        verify_fix(origin, "bug-playground", "app/calc.py", sha256_text(BUGGY), evil)        
+        verify_fix(origin, "bug-playground", "app/calc.py", sha256_text(BUGGY), evil, runner=run_pytest)
+
+
+# --- the Docker sandbox -------------------------------------------------------------------
+
+def test_docker_command_isolates_the_container(tmp_path):
+    command = docker_command("bugfix-tests-x", tmp_path, "img")
+    joined = " ".join(command)
+    assert "--network none" in joined and "--read-only" in joined and "--pull never" in joined
+    assert "--cap-drop ALL" in joined and "no-new-privileges" in joined
+    assert f"source={tmp_path.resolve()},target=/work,readonly" in joined
+    env_values = [command[i + 1] for i, part in enumerate(command) if part == "--env"]
+    assert env_values == ["PYTHONDONTWRITEBYTECODE=1"]  # nothing from this computer goes in
+
+
+needs_docker = pytest.mark.skipif(not docker_image_ready(), reason="Docker or the test image is not available")
+
+
+@needs_docker
+def test_docker_runner_gives_the_same_result_as_a_local_run(tmp_path):
+    write_project(tmp_path / "proj", BUGGY)
+    result = run_pytest_in_docker(tmp_path / "proj", tmp_path / "report.xml")
+    assert result.failing == {"tests.test_calc::test_total"}
+    assert result.passed == {"tests.test_calc::test_double"}
+
+
+@needs_docker
+def test_code_in_the_container_has_no_network_and_cannot_write(tmp_path):
+    write_project(tmp_path / "proj", BUGGY)
+    (tmp_path / "proj" / "tests" / "test_escape.py").write_text(
+        "import socket, pathlib, pytest\n\n\n"
+        "def test_network_is_blocked():\n"
+        "    with pytest.raises(OSError):\n"
+        "        socket.create_connection(('1.1.1.1', 53), timeout=3)\n\n\n"
+        "def test_repository_is_read_only():\n"
+        "    with pytest.raises(OSError):\n"
+        "        pathlib.Path('app/calc.py').write_text('changed')\n"
+    )
+    result = run_pytest_in_docker(tmp_path / "proj", tmp_path / "report.xml")
+    assert {"tests.test_escape::test_network_is_blocked", "tests.test_escape::test_repository_is_read_only"} <= result.passed
+    assert (tmp_path / "proj" / "app" / "calc.py").read_bytes() == BUGGY.encode()
+
+
+@needs_docker
+def test_endless_tests_are_stopped(tmp_path):
+    write_project(tmp_path / "proj", BUGGY)
+    (tmp_path / "proj" / "tests" / "test_slow.py").write_text("import time\n\n\ndef test_forever():\n    time.sleep(600)\n")
+    result = run_pytest_in_docker(tmp_path / "proj", tmp_path / "report.xml", timeout=15)
+    assert result.timed_out
