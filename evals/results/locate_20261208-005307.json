@@ -1,0 +1,208 @@
+[
+  {
+    "bug_id": 14098,
+    "name": "chunk-overlap-boundary",
+    "prompt": "bugfix_locate_v2",
+    "model": "openai/gpt-oss-120b",
+    "file": "app/chunking.py",
+    "symbol": "_overlap_tail",
+    "lines": [
+      62,
+      66
+    ],
+    "confidence": "high",
+    "steps": 3,
+    "rejected": 0,
+    "rejected_tool_calls": 0,
+    "tools": [
+      "outline_file",
+      "read_lines",
+      "submit_location"
+    ],
+    "trimmed": 0,
+    "waited_seconds": 58.2,
+    "tokens_in": 5523,
+    "tokens_out": 643,
+    "file_hit": true,
+    "symbol_hit": true,
+    "seconds": 68
+  },
+  {
+    "bug_id": 14099,
+    "name": "rrf-rank-start",
+    "prompt": "bugfix_locate_v2",
+    "model": "openai/gpt-oss-120b",
+    "file": "app/search.py",
+    "symbol": "reciprocal_rank_fusion",
+    "lines": [
+      143,
+      144
+    ],
+    "confidence": "high",
+    "steps": 4,
+    "rejected": 0,
+    "rejected_tool_calls": 0,
+    "tools": [
+      "search",
+      "outline_file",
+      "read_lines",
+      "submit_location"
+    ],
+    "trimmed": 0,
+    "waited_seconds": 172.8,
+    "tokens_in": 6998,
+    "tokens_out": 751,
+    "file_hit": true,
+    "symbol_hit": true,
+    "seconds": 139
+  },
+  {
+    "bug_id": 14100,
+    "name": "citation-digits",
+    "prompt": "bugfix_locate_v2",
+    "model": "openai/gpt-oss-120b",
+    "file": "app/rag.py",
+    "symbol": "_CITATION",
+    "lines": [
+      21,
+      21
+    ],
+    "confidence": "high",
+    "steps": 5,
+    "rejected": 0,
+    "rejected_tool_calls": 0,
+    "tools": [
+      "search",
+      "outline_file",
+      "read_lines",
+      "read_lines",
+      "submit_location"
+    ],
+    "trimmed": 1,
+    "waited_seconds": 328.0,
+    "tokens_in": 9098,
+    "tokens_out": 1016,
+    "file_hit": true,
+    "symbol_hit": true,
+    "seconds": 181
+  },
+  {
+    "bug_id": 14101,
+    "name": "sanitize-case",
+    "prompt": "bugfix_locate_v2",
+    "model": "openai/gpt-oss-120b",
+    "file": "app/context.py",
+    "symbol": "_STRUCTURE_TAGS",
+    "lines": [
+      10,
+      10
+    ],
+    "confidence": "high",
+    "steps": 9,
+    "rejected": 0,
+    "rejected_tool_calls": 1,
+    "tools": [
+      "search",
+      "search",
+      "outline_file",
+      "read_lines",
+      "read_lines",
+      "read_lines",
+      "read_lines",
+      "submit_location"
+    ],
+    "trimmed": 2,
+    "waited_seconds": 621.3,
+    "tokens_in": 15135,
+    "tokens_out": 822,
+    "file_hit": true,
+    "symbol_hit": true,
+    "seconds": 319
+  },
+  {
+    "bug_id": 14102,
+    "name": "context-budget-boundary",
+    "prompt": "bugfix_locate_v2",
+    "model": "openai/gpt-oss-120b",
+    "file": "app/context.py",
+    "symbol": "build_context",
+    "lines": [
+      57,
+      60
+    ],
+    "confidence": "high",
+    "steps": 3,
+    "rejected": 0,
+    "rejected_tool_calls": 0,
+    "tools": [
+      "outline_file",
+      "read_lines",
+      "submit_location"
+    ],
+    "trimmed": 0,
+    "waited_seconds": 735.9,
+    "tokens_in": 5202,
+    "tokens_out": 522,
+    "file_hit": true,
+    "symbol_hit": true,
+    "seconds": 121
+  },
+  {
+    "bug_id": 14103,
+    "name": "json-fence",
+    "prompt": "bugfix_locate_v2",
+    "model": "openai/gpt-oss-120b",
+    "file": "app/text_utils.py",
+    "symbol": "strip_code_fences",
+    "lines": [
+      9,
+      10
+    ],
+    "confidence": "high",
+    "steps": 4,
+    "rejected": 0,
+    "rejected_tool_calls": 0,
+    "tools": [
+      "search",
+      "outline_file",
+      "read_lines",
+      "submit_location"
+    ],
+    "trimmed": 0,
+    "waited_seconds": 851.8,
+    "tokens_in": 6630,
+    "tokens_out": 738,
+    "file_hit": true,
+    "symbol_hit": true,
+    "seconds": 136
+  },
+  {
+    "bug_id": 14137,
+    "name": "order-lookup-digits",
+    "prompt": "bugfix_locate_v2",
+    "model": "openai/gpt-oss-120b",
+    "file": "app/tools.py",
+    "symbol": "GetOrderStatusArgs",
+    "lines": [
+      23,
+      26
+    ],
+    "confidence": "high",
+    "steps": 5,
+    "rejected": 0,
+    "rejected_tool_calls": 0,
+    "tools": [
+      "search",
+      "outline_file",
+      "read_lines",
+      "submit_location"
+    ],
+    "trimmed": 1,
+    "waited_seconds": 1057.5,
+    "tokens_in": 10746,
+    "tokens_out": 680,
+    "file_hit": true,
+    "symbol_hit": true,
+    "seconds": 227
+  }
+]

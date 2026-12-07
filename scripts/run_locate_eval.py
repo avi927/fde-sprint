@@ -5,21 +5,21 @@ Usage: python -m scripts.run_locate_eval            (all bugs in evals/bugfix_ca
 """
 
 import json
+import re
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
-import json
+
 import anyio
-import re
 
 from app.agent.analyze import AnalysisFailedError, analyze_bug
 from app.agent.budget import TokenPacer
 from app.agent.hub import McpHub
-from app.agent.locate import PROMPT_VERSION, LocateFailedError, locate_bug
+from app.agent.locate import PROMPT_VERSION, LocateFailedError, is_daily_limit, locate_bug
 from app.agent.repo_reader import RepoReader
 from app.agent.tickets import BUG_FIELDS, parse_bug
 from app.config import PROJECT_ROOT, get_settings
-from app.agent.locate import PROMPT_VERSION, LocateFailedError, is_daily_limit, locate_bug
 
 CASES_PATH = PROJECT_ROOT / "evals" / "bugfix_cases.json"
 RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
@@ -45,7 +45,8 @@ def score_case(case: dict, file: str | None, symbol: str | None) -> dict:
 
 async def run_case(hub: McpHub, case: dict, pacer: TokenPacer) -> dict:
     settings = get_settings()
-    row: dict = {"bug_id": case["bug_id"], "name": case["name"], "prompt": f"bugfix_locate_{PROMPT_VERSION}"}
+    row: dict = {"bug_id": case["bug_id"], "name": case["name"], "prompt": f"bugfix_locate_{PROMPT_VERSION}","model": settings.openai_model}
+    started = time.monotonic()
     try:
         raw = await hub.call(
             "ado",
@@ -58,7 +59,8 @@ async def run_case(hub: McpHub, case: dict, pacer: TokenPacer) -> dict:
         run = await locate_bug(ticket, analysis, RepoReader(hub, settings.github_base_branch), pacer=pacer)
     except Exception as error:  # noqa: BLE001 - one failing bug must not stop the eval
         row.update({"error": redact(f"{type(error).__name__}: {error}")[:300], "error_kind": error_kind(error),
-                    "daily_limit": is_daily_limit(error), **score_case(case, None, None)})
+        "daily_limit": is_daily_limit(error), **score_case(case, None, None),
+        "seconds": round(time.monotonic() - started)})
         return row
 
     row.update(
@@ -76,6 +78,7 @@ async def run_case(hub: McpHub, case: dict, pacer: TokenPacer) -> dict:
             "tokens_in": usage["input_tokens"] + run.input_tokens,
             "tokens_out": usage["output_tokens"] + run.output_tokens,
             **score_case(case, run.result.file, run.result.function),
+            "seconds": round(time.monotonic() - started),
         }
     )
     return row
@@ -86,7 +89,7 @@ async def main(selected: list[int]) -> None:
     if selected:
         cases = [case for case in cases if case["bug_id"] in selected]
 
-    print(f"Prompt: bugfix_locate_{PROMPT_VERSION} | bugs: {len(cases)}\n")
+    print(f"Model: {get_settings().openai_model} | prompt: bugfix_locate_{PROMPT_VERSION} | bugs: {len(cases)}\n")
     rows = []
     pacer = TokenPacer()  # one pacer for the whole eval: the per-minute limit spans all bugs
     async with McpHub() as hub:
@@ -116,6 +119,7 @@ async def main(selected: list[int]) -> None:
               f"rejected tool calls: {sum(r['rejected_tool_calls'] for r in done)}")
         print(f"Trimmed tool results: {sum(r['trimmed'] for r in done)}   "
               f"waited for rate limit: {pacer.waited_seconds:.0f}s total")
+        print(f"Avg time:   {sum(r['seconds'] for r in done) / len(done):.0f}s per bug (including waits)")
         print(f"Avg tokens: {sum(r['tokens_in'] for r in done) // len(done)} in / "
               f"{sum(r['tokens_out'] for r in done) // len(done)} out per bug")
 

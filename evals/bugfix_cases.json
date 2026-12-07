@@ -46,5 +46,14 @@
       "tests/test_text_utils.py::test_json_fence_is_removed",
       "tests/test_text_utils.py::test_surrounding_whitespace_is_removed"
     ]
+  },
+  {
+    "bug_id": 14137,
+    "name": "order-lookup-digits",
+    "expected_files": ["app/tools.py"],
+    "expected_symbols": ["GetOrderStatusArgs"],
+    "failing_tests": [
+      "tests/test_tools.py::test_known_order_is_found"
+    ]
   }
 ]
