@@ -51,8 +51,14 @@ def pr_title(plan: StoredPlan) -> str:
     return f"[Draft] Bug {plan.bug_id}: fix {plan.symbol} in {plan.file_path}"
 
 
-def _no_mentions(text: str) -> str:
-    """Text written by the model must not ping people on GitHub (@name)."""
+def _safe_markdown(text: str) -> str:
+    """Model-written text in a PR: no raw HTML, no auto-loaded images, no @mentions.
+
+    An image or <img> tag makes GitHub fetch a URL by itself, which could carry data out;
+    a mention would notify a real person.
+    """
+    text = text.replace("<", "&lt;")             # raw HTML shows as text
+    text = text.replace("![", "!\u200b[")        # ![x](url) becomes a plain link, not an image
     return _MENTION.sub("@\u200b", text)
 
 
@@ -78,7 +84,7 @@ def pr_body(plan: StoredPlan, verdict: FixVerdict | None = None) -> str:
         f"**Confidence:** {plan.confidence}",
         "",
         "### Why",
-        _no_mentions(plan.explanation),
+        _safe_markdown(plan.explanation),
         "",
         "### Change",
         _code_block(plan.diff, "diff"),
