@@ -526,3 +526,25 @@ Entries with numbers link to the evidence (eval result files in `evals/results/`
 - **Result:** Bug 14137 (planted by a human, unknown to the agent and the eval) was located
   in `app/tools.py :: GetOrderStatusArgs` and fixed with a 1-line change, verified by the
   tests, as draft PR #6.
+
+## DAY 13:-
+  
+## Day 13 — Sat 5 to Mon 7 Dec 2026 (bug-fix agent, project day 8: security)
+
+### D13-1: Never run tests in a suspicious repo
+- **Decision:** A pre-flight scanner checks the clone (and again after the fix) for auto-run editor tasks,
+  unexpected files in `.vscode/`, obfuscated code, download-and-execute in one file, blockchain loaders,
+  and files Python loads automatically. Any finding means no test run and no PR.
+- **Evidence:** The infected commit gives 9 findings; the cleaned branch and our own code give 0.
+
+### D13-2: Tests run in a locked container by default
+- **Decision:** `docker run --network none --read-only`, repo mounted read-only, no host variables,
+  memory/CPU/process limits, no capabilities, non-root, `--pull never`. The report comes back as text.
+- **Evidence:** In-container tests show network blocked, repo not writable, endless tests stopped.
+
+### D13-3: Test the cage, not the animal
+- **Decision:** Attack tests use a fake model that fully obeys a malicious ticket and check that the code
+  still refuses (18 tests). Model resistance itself is not tested: it changes from run to run.
+
+### D13-4: Model text in PRs is defused
+- **Decision:** Besides mentions, raw HTML and auto-loaded images are neutralized (they can carry data out).
