@@ -1,11 +1,17 @@
 # FDE Sprint API
 
-A production-style FastAPI backend for an AI customer-support assistant: LLM chat (with
-streaming), structured ticket triage, tool calling, and semantic + keyword search over a
-help-centre knowledge base stored in PostgreSQL with pgvector.
+This repository contains two things built during a 3-week Forward Deployed Engineer (FDE) sprint:
 
-Built during a 3-week Forward Deployed Engineer (FDE) sprint. Later days add RAG with
-citations, agents, MCP integrations, evaluation in CI and AWS deployment.
+1. **A production-style FastAPI backend** for an AI customer-support assistant: LLM chat (with
+   streaming), structured ticket triage, tool calling, and RAG with citations over a help-centre
+   knowledge base in PostgreSQL with pgvector.
+2. **A bug-fix agent**: give it a Bug ID from Azure Boards; it finds the faulty code on GitHub
+   through official MCP servers, proposes a small fix, tests it in a locked container, and opens a
+   **draft** pull request after a developer approves. It never merges.
+   → **[Agent guide](docs/bugfix-agent.md)** · **[Security](docs/security.md)**
+
+**Agent results:** 7/7 planted bugs located (file and symbol), a blind-test bug fixed end to end,
+215 automated tests including attack tests.
 
 ---
 
