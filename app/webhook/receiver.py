@@ -15,6 +15,10 @@ import secrets
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+
+from app.agent.job_store import enqueue_job
+from app.db import get_connection
 
 log = logging.getLogger(__name__)
 
@@ -76,6 +80,12 @@ def extract_work_item_id(payload: dict) -> int | None:
     return None
 
 
+def enqueue(bug_id: int) -> int | None:
+    """Save a job for this bug. None if the bug already has one."""
+    with get_connection() as conn:
+        return enqueue_job(conn, bug_id, source="webhook")
+
+
 def _ignored(reason: str) -> JSONResponse:
     return JSONResponse({"status": "ignored", "reason": reason}, status_code=200)
 
@@ -112,6 +122,15 @@ async def azure_devops_hook(request: Request) -> JSONResponse:
     if bug_id is None:
         return _ignored("no work item id")
 
-    # Log only the event type and the ID: payloads contain names and emails.
-    log.info("webhook accepted: %s for work item %d", event, bug_id)
-    return JSONResponse({"status": "accepted", "bug_id": bug_id}, status_code=200)
+    try:
+        job_id = await run_in_threadpool(enqueue, bug_id)
+    except Exception as error:  # database down: a 503 makes Azure DevOps retry
+        log.error("webhook could not queue work item %d: %s", bug_id, type(error).__name__)
+        return _error("queue unavailable", 503)
+
+    # Log only the event type and the IDs: payloads contain names and emails.
+    if job_id is None:
+        log.info("webhook duplicate: %s for work item %d already has a job", event, bug_id)
+        return JSONResponse({"status": "duplicate", "bug_id": bug_id}, status_code=200)
+    log.info("webhook queued: %s for work item %d as job %d", event, bug_id, job_id)
+    return JSONResponse({"status": "queued", "bug_id": bug_id, "job_id": job_id}, status_code=200)

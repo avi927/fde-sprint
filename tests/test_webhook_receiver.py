@@ -1,8 +1,10 @@
 import base64
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+import app.webhook.receiver as receiver
 from app.webhook.receiver import app, check_basic_auth, extract_work_item_id
 
 USER = "hook-user-test"
@@ -16,7 +18,20 @@ def _auth(user=USER, password=PASSWORD):
 
 
 @pytest.fixture
-def client(monkeypatch):
+def queued(monkeypatch):
+    """Replace the database write with a list, so these tests never touch Postgres."""
+    calls = []
+
+    def fake_enqueue(bug_id):
+        calls.append(bug_id)
+        return len(calls)
+
+    monkeypatch.setattr(receiver, "enqueue", fake_enqueue)
+    return calls
+
+
+@pytest.fixture
+def client(monkeypatch, queued):
     monkeypatch.setenv("WEBHOOK_USER", USER)
     monkeypatch.setenv("WEBHOOK_PASSWORD", PASSWORD)
     return TestClient(app)
@@ -35,15 +50,17 @@ def _updated(work_item_id=14137, update_id=7):
                          "revision": {"id": work_item_id, "rev": 3, "fields": {}}}}
 
 
-def test_created_event_is_accepted(client):
+def test_created_event_is_queued(client, queued):
     r = client.post(URL, json=_created(), headers=_auth())
     assert r.status_code == 200
-    assert r.json() == {"status": "accepted", "bug_id": 14137}
+    assert r.json() == {"status": "queued", "bug_id": 14137, "job_id": 1}
+    assert queued == [14137]
 
 
-def test_updated_event_uses_work_item_id_not_update_id(client):
+def test_updated_event_uses_work_item_id_not_update_id(client, queued):
     r = client.post(URL, json=_updated(work_item_id=14137, update_id=7), headers=_auth())
-    assert r.json() == {"status": "accepted", "bug_id": 14137}
+    assert r.json()["bug_id"] == 14137
+    assert queued == [14137]
 
 
 def test_updated_event_falls_back_to_revision_id():
@@ -52,10 +69,28 @@ def test_updated_event_falls_back_to_revision_id():
     assert extract_work_item_id(payload) == 14137
 
 
-def test_updated_event_without_any_work_item_id_is_ignored(client):
+def test_updated_event_without_any_work_item_id_is_ignored(client, queued):
     payload = {"eventType": "workitem.updated", "resource": {"id": 7}}
     r = client.post(URL, json=payload, headers=_auth())
     assert r.json() == {"status": "ignored", "reason": "no work item id"}
+    assert queued == []
+
+
+def test_second_event_for_the_same_bug_is_a_duplicate(client, monkeypatch):
+    monkeypatch.setattr(receiver, "enqueue", lambda bug_id: None)
+    r = client.post(URL, json=_created(), headers=_auth())
+    assert r.status_code == 200
+    assert r.json() == {"status": "duplicate", "bug_id": 14137}
+
+
+def test_database_down_returns_503_so_azure_retries(client, monkeypatch):
+    def broken(bug_id):
+        raise psycopg.OperationalError("connection refused")
+
+    monkeypatch.setattr(receiver, "enqueue", broken)
+    r = client.post(URL, json=_created(), headers=_auth())
+    assert r.status_code == 503
+    assert "connection refused" not in r.text
 
 
 @pytest.mark.parametrize("headers", [
@@ -65,21 +100,24 @@ def test_updated_event_without_any_work_item_id_is_ignored(client):
     {"Authorization": "Bearer abc"},
     {"Authorization": "Basic !!!notbase64"},
 ])
-def test_bad_credentials_are_refused(client, headers):
+def test_bad_credentials_are_refused_and_nothing_is_queued(client, queued, headers):
     r = client.post(URL, json=_created(), headers=headers)
     assert r.status_code == 401
+    assert queued == []
 
 
-def test_refuses_everything_when_not_configured(monkeypatch):
+def test_refuses_everything_when_not_configured(monkeypatch, queued):
     monkeypatch.delenv("WEBHOOK_USER", raising=False)
     monkeypatch.delenv("WEBHOOK_PASSWORD", raising=False)
     r = TestClient(app).post(URL, json=_created(), headers=_auth())
     assert r.status_code == 503
+    assert queued == []
 
 
-def test_other_event_types_are_ignored(client):
+def test_other_event_types_are_ignored(client, queued):
     r = client.post(URL, json={"eventType": "git.push", "resource": {}}, headers=_auth())
     assert r.json() == {"status": "ignored", "reason": "event type"}
+    assert queued == []
 
 
 @pytest.mark.parametrize("bad_id", [0, -1, "14137", True, None, 3.5])
