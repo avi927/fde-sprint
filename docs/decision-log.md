@@ -548,3 +548,27 @@ Entries with numbers link to the evidence (eval result files in `evals/results/`
 
 ### D13-4: Model text in PRs is defused
 - **Decision:** Besides mentions, raw HTML and auto-loaded images are neutralized (they can carry data out).
+
+
+
+
+
+
+## Day 14 — Mon 7 to Tue 8 Dec 2026 (bug-fix agent, project day 9: evals)(What happened, and what did we learn in this entire project?)
+
+### D14-1: Every eval result says which model produced it, and how long it took
+- **Decision:** Each row records model, steps, tokens and seconds; account ids are redacted, so
+  result files can be committed as evidence.
+
+### D14-2: The blind-test bug joins the eval
+- **Decision:** Bug 14137 (order-number rule inside a class) became case 7, the only class-field case.
+
+### D14-3: Groq baseline
+- **Result:** 7/7 file and symbol, 4.7 steps, ~8.5K input tokens and ~170 s per bug.
+  Most of the time is waiting for the free tier's 8K tokens/minute limit, not model work.
+
+### D14-4: Compare against a company-hosted model, not a laptop model
+- **Decision:** The laptop has no dedicated GPU, so a local model would only show CPU speed.
+  The realistic option for company code is the company-hosted Ollama server: code stays inside the
+  company and no code changes are needed (OpenAI-compatible endpoint).
+- **Status:** Access requested (403 so far). No attempts to work around access controls.
